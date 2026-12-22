@@ -108,7 +108,18 @@ export default {
     }
     const id = env.CHANNEL_SESSION.idFromName(env.CHANNEL_CONTRACT_ID)
     const stub = env.CHANNEL_SESSION.get(id)
-    const stats = await stub.reconcileSessions()
+
+    let stats
+    try {
+      stats = await stub.reconcileSessions()
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      console.error(
+        `[reconcile] Durable Object RPC failed for channel ${env.CHANNEL_CONTRACT_ID}: ${message}`,
+        error,
+      )
+      throw error
+    }
 
     if (!stats) {
       console.warn('[reconcile] Skipped: SUPABASE_URL, SUPABASE_SERVICE_KEY or STELLAR_PAYEE_SECRET is not set')

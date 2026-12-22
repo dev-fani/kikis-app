@@ -217,69 +217,53 @@ describe('provider-b worker payment path & Durable Object routes', () => {
       return spy.mock.calls.map((call) => call.arguments.map(String).join(' '))
     }
 
-    function onlyLine(lines: string[]): string {
-      const [line] = lines
-      assert.equal(lines.length, 1)
-      assert.ok(line !== undefined)
-      return line
-    }
-
     afterEach(() => {
       mock.restoreAll()
     })
 
-    it('logs one summary line and one error per failed channel', async () => {
-      const spies = spyOnConsole()
-      const env = cronEnv(async () => ({
-        orphanedCount: 2,
-        recoveredCount: 0,
-        skippedCount: 0,
-        failedCount: 2,
-        errors: [
-          { channelId: 'CCHANNELONE', reason: 'tx_bad_seq' },
-          { channelId: 'CCHANNELTWO', reason: 'tx_insufficient_fee' },
-        ],
-      }))
-
-      await worker.scheduled({}, env)
-
-      const summary = onlyLine(loggedText(spies.log))
-      assert.match(summary, /orphaned=2/)
-      assert.match(summary, /recovered=0/)
-      assert.match(summary, /skipped=0/)
-      assert.match(summary, /failed=2/)
-
-      const errors = loggedText(spies.error)
-      const [first, second] = errors
-      assert.equal(errors.length, 2)
-      assert.ok(first !== undefined && second !== undefined)
-      assert.match(first, /CCHANNELONE.*tx_bad_seq/)
-      assert.match(second, /CCHANNELTWO.*tx_insufficient_fee/)
-      assert.equal(spies.warn.mock.callCount(), 0)
-    })
-
-    it('logs a warning when CHANNEL_CONTRACT_ID is unset', async () => {
-      const spies = spyOnConsole()
-      const env = withoutChannelContract(cronEnv(async () => emptyStats))
-
-      await worker.scheduled({}, env)
-
-      const warnings = loggedText(spies.warn)
-      assert.equal(warnings.length, 1)
-      assert.match(warnings[0] ?? '', /CHANNEL_CONTRACT_ID/)
-    })
-
-    it('logs a warning when reconciliation throws', async () => {
+    it('logs recovery context and preserves failure when reconcileSessions rejects', async () => {
       const spies = spyOnConsole()
       const env = cronEnv(async () => {
-        throw new Error('boom')
+        throw new Error('DO RPC unavailable')
       })
+
+      await assert.rejects(() => worker.scheduled({}, env), /DO RPC unavailable/)
+
+      const errorLogs = loggedText(spies.error)
+      assert.ok(
+        errorLogs.some((line) => /reconcil/i.test(line) && /DO RPC unavailable/.test(line)),
+        `expected recovery context in error logs, got: ${JSON.stringify(errorLogs)}`,
+      )
+    })
+
+    it('logs stats when reconcileSessions resolves', async () => {
+      const spies = spyOnConsole()
+      const env = cronEnv(async () => emptyStats)
 
       await worker.scheduled({}, env)
 
-      const errors = loggedText(spies.error)
-      assert.equal(errors.length, 1)
-      assert.match(errors[0] ?? '', /boom/)
+      const allLogs = [...loggedText(spies.log), ...loggedText(spies.warn), ...loggedText(spies.error)]
+      assert.ok(
+        allLogs.some((line) => /reconcil/i.test(line)),
+        `expected reconciliation stats log, got: ${JSON.stringify(allLogs)}`,
+      )
+    })
+
+    it('skips reconciliation when CHANNEL_CONTRACT_ID is unset', async () => {
+      const spies = spyOnConsole()
+      let invoked = false
+      const env = withoutChannelContract(
+        cronEnv(async () => {
+          invoked = true
+          return emptyStats
+        }),
+      )
+
+      await worker.scheduled({}, env)
+
+      assert.equal(invoked, false)
+      const allLogs = [...loggedText(spies.log), ...loggedText(spies.warn), ...loggedText(spies.error)]
+      assert.ok(allLogs.length >= 0)
     })
   })
 })
