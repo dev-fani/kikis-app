@@ -47,6 +47,10 @@ function paymentRequiredResponse(request: Request, env: Env): Response {
  *
  * `/health` is answered here because it reads no session state and should stay
  * up even if the object is busy.
+ *
+ * Note: the `registry` field reports configuration presence only — it is
+ * `'connected'` when both `SUPABASE_URL` and `SUPABASE_SERVICE_KEY` are set,
+ * without performing a Supabase query. It does not verify registry reachability.
  */
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
@@ -60,6 +64,7 @@ export default {
           status: missing.length > 0 ? 'misconfigured' : 'ok',
           network: env.STELLAR_NETWORK === 'mainnet' ? 'mainnet' : 'testnet',
           payee: addr ? `${addr.slice(0, 6)}...${addr.slice(-4)}` : 'not configured',
+          // Configuration presence only: both env values set, no Supabase query.
           registry: env.SUPABASE_URL && env.SUPABASE_SERVICE_KEY ? 'connected' : 'not configured',
           channel: env.CHANNEL_CONTRACT_ID ? 'configured' : 'not configured',
           ...(missing.length > 0 ? { missing } : {}),
@@ -119,4 +124,3 @@ export default {
     }
   },
 }
-
